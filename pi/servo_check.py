@@ -22,6 +22,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ensure_venv
+ensure_venv.ensure("scservo_sdk")
 import config as C
 import swing_core as S
 from hardware import (REG_MAX_ANGLE, REG_MAX_TORQUE, REG_MIN_ANGLE, REG_MODE,

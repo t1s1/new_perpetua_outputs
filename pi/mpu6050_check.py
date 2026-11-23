@@ -21,6 +21,7 @@ Usage:
     python3 mpu6050_check.py drift    # leave perfectly still for 60 s; reports integrated drift
     python3 mpu6050_check.py rock     # tilt front edge up then back to level within 30 s; reports axis and sign
     python3 mpu6050_check.py warm     # from a COLD board, perfectly still: every 30 s prints chip temperature and gyro bias; Ctrl+C after 10-15 min
+                                       # (result on the user's board: Y bias moved 0.010 deg/s over 21.3 -> 22.5 C -- negligible, no warm-up needed)
 
 Findings on the user's board (Nov 2026): gyro bias steady, drift 0.017 deg in 60 s on the
 hinge axis (Y); accelerometer has a large Z offset (~ -0.2 g) but correct scale; the rock test
@@ -30,9 +31,13 @@ Ranges set below: gyro +/-500 deg/s (swing peaks roughly 150 deg/s), accel
 +/-4 g (a 70 deg swing sees ~2.3 g at the bottom, beyond the +/-2 g default).
 The policy itself never uses the accelerometer.
 """
+import os
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ensure_venv
+ensure_venv.ensure("smbus2")
 from smbus2 import SMBus
 
 ADDR = 0x68
@@ -117,7 +122,7 @@ def main(mode):
             verdict = "good" if rate < 0.02 else "marginal" if rate < 0.06 else "BAD"
             print(f"worst axis: {rate:.3f} deg/s -> {verdict}.  Sim test (pi/sim_test.py): a residual gyro bias of 0.05 deg/s "
                   f"still swings (peak 81, ~9 deg angle error after 200 s); 0.2 deg/s collapses the policy. "
-                  f"Let the board warm up ~5 min first (bias moves with temperature). README 5.9t/5.9x assumed ~0.32 deg RMSE over 240 s.")
+                  f"(A cold-start warm-up study showed the hinge-axis bias moves only ~0.008 deg/s per C, so no warm-up wait is needed.) README 5.9t/5.9x assumed ~0.32 deg RMSE over 240 s.")
         elif mode == "warm":
             # Warm-up study: how does the gyro bias follow the chip temperature while the board warms up?
             # Keep the board PERFECTLY STILL. One line per 30 s: elapsed, temperature, 10 s-average bias per axis.

@@ -43,50 +43,81 @@ class BusError(Exception):
 
 
 class ServoBus:
+    """One or several serial ports (one FE-URT-1 each). Each servo ID is routed to its own port:
+    explicit `port` argument (all IDs on it) > config.SERVO_PORTS[id] > config.SERIAL_PORT."""
+
     def __init__(self, ids, port=None, baud=None):
         if PortHandler is None:
             raise RuntimeError(f"servo library not importable ({_IMPORT_ERROR!r}). Is the virtual environment active "
                                f"(source ~/swing-env/bin/activate)? Otherwise: pip install feetech-servo-sdk pyserial")
-        self.ids = list(ids)
-        self.port = PortHandler(port or C.SERIAL_PORT)
-        if not self.port.openPort():
-            raise BusError(f"could not open {port or C.SERIAL_PORT}")
-        if not self.port.setBaudRate(baud or C.BAUDRATE):
-            raise BusError("could not set baud rate")
         self.ph = PacketHandler(0)        # 0 = little-endian (STS series)
-        self.reader = GroupSyncRead(self.port, self.ph, REG_PRESENT_POS, 4)
+        self.baud = baud or C.BAUDRATE
+        self.default_port = port
+        self.ports = {}                   # path -> PortHandler
+        self.readers = {}                 # path -> GroupSyncRead
+        self.set_ids(ids)
+        if not self.ports:                # no IDs yet (servo_scan): open the default port
+            self._open(self._path(None))
+        self.port = next(iter(self.ports.values()))   # first port, for single-port callers
+
+    def _path(self, i):
+        if self.default_port:
+            return self.default_port
+        return getattr(C, "SERVO_PORTS", {}).get(i, C.SERIAL_PORT)
+
+    def _open(self, path):
+        if path not in self.ports:
+            ph = PortHandler(path)
+            if not ph.openPort():
+                raise BusError(f"could not open {path}")
+            if not ph.setBaudRate(self.baud):
+                raise BusError(f"could not set baud rate on {path}")
+            self.ports[path] = ph
+        return self.ports[path]
+
+    def set_ids(self, ids):
+        self.ids = list(ids)
+        self.route = {i: self._path(i) for i in self.ids}
+        self.readers = {}
         for i in self.ids:
-            self.reader.addParam(i)
+            path = self.route[i]
+            p = self._open(path)
+            if path not in self.readers:
+                self.readers[path] = GroupSyncRead(p, self.ph, REG_PRESENT_POS, 4)
+            self.readers[path].addParam(i)
+
+    def _p(self, i):
+        return self._open(self.route.get(i) or self._path(i))
 
     # ---- single-servo helpers ----
     def ping(self, i):
-        model, res, err = self.ph.ping(self.port, i)
+        model, res, err = self.ph.ping(self._p(i), i)
         return (model if res == COMM_SUCCESS else None)
 
     def ping_result(self, i):
         """(model number or None, comm result code, text). Codes: 0 ok, -6 timeout (nobody answered),
         -7 corrupt reply (often two servos answering at once = duplicate ID), -3 rx fail."""
-        model, res, err = self.ph.ping(self.port, i)
+        model, res, err = self.ph.ping(self._p(i), i)
         return (model if res == COMM_SUCCESS else None), res, self.ph.getTxRxResult(res)
 
     def write1(self, i, addr, v):
-        res, err = self.ph.write1ByteTxRx(self.port, i, addr, int(v))
+        res, err = self.ph.write1ByteTxRx(self._p(i), i, addr, int(v))
         if res != COMM_SUCCESS:
             raise BusError(f"write1 id={i} addr={addr}: {self.ph.getTxRxResult(res)}")
 
     def write2(self, i, addr, v):
-        res, err = self.ph.write2ByteTxRx(self.port, i, addr, int(v))
+        res, err = self.ph.write2ByteTxRx(self._p(i), i, addr, int(v))
         if res != COMM_SUCCESS:
             raise BusError(f"write2 id={i} addr={addr}: {self.ph.getTxRxResult(res)}")
 
     def read1(self, i, addr):
-        v, res, err = self.ph.read1ByteTxRx(self.port, i, addr)
+        v, res, err = self.ph.read1ByteTxRx(self._p(i), i, addr)
         if res != COMM_SUCCESS:
             raise BusError(f"read1 id={i} addr={addr}: {self.ph.getTxRxResult(res)}")
         return v
 
     def read2(self, i, addr):
-        v, res, err = self.ph.read2ByteTxRx(self.port, i, addr)
+        v, res, err = self.ph.read2ByteTxRx(self._p(i), i, addr)
         if res != COMM_SUCCESS:
             raise BusError(f"read2 id={i} addr={addr}: {self.ph.getTxRxResult(res)}")
         return v
@@ -111,29 +142,36 @@ class ServoBus:
     # ---- fast path, one bus transaction each ----
     def read_positions(self):
         """{id: raw position} for all servos in one sync read."""
-        res = self.reader.txRxPacket()
-        if res != COMM_SUCCESS:
-            raise BusError(f"sync read: {self.ph.getTxRxResult(res)}")
+        for path, reader in self.readers.items():
+            res = reader.txRxPacket()
+            if res != COMM_SUCCESS:
+                raise BusError(f"sync read on {path}: {self.ph.getTxRxResult(res)}")
         out = {}
         for i in self.ids:
-            if not self.reader.isAvailable(i, REG_PRESENT_POS, 2):
+            reader = self.readers[self.route[i]]
+            if not reader.isAvailable(i, REG_PRESENT_POS, 2):
                 raise BusError(f"no data from id {i}")
-            out[i] = self.reader.getData(i, REG_PRESENT_POS, 2) & 0x0FFF
+            out[i] = reader.getData(i, REG_PRESENT_POS, 2) & 0x0FFF
         return out
 
     def write_goals(self, goals, speed, acc):
-        """goals: {id: raw position}. One sync-write packet."""
-        w = GroupSyncWrite(self.port, self.ph, REG_ACC, 7)
+        """goals: {id: raw position}. One sync-write packet per port."""
+        by_port = {}
         for i, pos in goals.items():
-            pos = int(max(0, min(4095, pos)))
-            w.addParam(i, [int(acc) & 0xFF, pos & 0xFF, (pos >> 8) & 0xFF, 0, 0, int(speed) & 0xFF, (int(speed) >> 8) & 0xFF])
-        res = w.txPacket()
-        w.clearParam()
-        if res != COMM_SUCCESS:
-            raise BusError(f"sync write: {self.ph.getTxRxResult(res)}")
+            by_port.setdefault(self.route.get(i) or self._path(i), {})[i] = pos
+        for path, g in by_port.items():
+            w = GroupSyncWrite(self.ports[path], self.ph, REG_ACC, 7)
+            for i, pos in g.items():
+                pos = int(max(0, min(4095, pos)))
+                w.addParam(i, [int(acc) & 0xFF, pos & 0xFF, (pos >> 8) & 0xFF, 0, 0, int(speed) & 0xFF, (int(speed) >> 8) & 0xFF])
+            res = w.txPacket()
+            w.clearParam()
+            if res != COMM_SUCCESS:
+                raise BusError(f"sync write on {path}: {self.ph.getTxRxResult(res)}")
 
     def close(self):
-        self.port.closePort()
+        for p in self.ports.values():
+            p.closePort()
 
 
 class Imu:

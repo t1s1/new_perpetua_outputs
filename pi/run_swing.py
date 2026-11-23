@@ -25,6 +25,8 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ensure_venv
+ensure_venv.ensure("scservo_sdk")
 import config as C
 import swing_core as S
 from hardware import BusError, Imu, ServoBus
@@ -169,16 +171,24 @@ def main():
     try:
         setup_servos(bus, dry)
         est = S.SwingEstimator()
-        print(f"measuring gyro bias for {C.GYRO_BIAS_CAL_S:.0f} s -- keep the swing perfectly still ...")
-        rates = []
-        t0 = time.time()
-        while time.time() - t0 < C.GYRO_BIAS_CAL_S:
-            rates.append(imu.read_gyro_rad_s())
-            time.sleep(DT)
-        sd, mean = np.rad2deg(np.std(rates)), np.rad2deg(np.mean(rates))
-        print(f"  bias {mean:+.3f} deg/s, noise std {sd:.3f} deg/s")
-        if sd > C.REST_CAL_STD_DPS or abs(mean) > 10:
-            raise BusError("gyro looks disturbed or faulty during calibration -- not starting")
+        print(f"letting the structure settle for {C.ZERO_SETTLE_S:.0f} s after the move ...")
+        time.sleep(C.ZERO_SETTLE_S)
+        t_start = time.time()
+        while True:
+            print(f"measuring gyro bias for {C.GYRO_BIAS_CAL_S:.0f} s -- keep the swing perfectly still ...")
+            rates, t0 = [], time.time()
+            while time.time() - t0 < C.GYRO_BIAS_CAL_S:
+                rates.append(imu.read_gyro_rad_s())
+                time.sleep(DT)
+            sd, mean = np.rad2deg(np.std(rates)), np.rad2deg(np.mean(rates))
+            print(f"  bias {mean:+.3f} deg/s, noise std {sd:.3f} deg/s")
+            if sd <= C.REST_CAL_STD_DPS and abs(mean) <= 10:
+                break
+            if time.time() - t_start > C.CAL_GIVEUP_S:
+                raise BusError(f"gyro never became quiet (std {sd:.2f} deg/s, limit {C.REST_CAL_STD_DPS}) within "
+                               f"{C.CAL_GIVEUP_S:.0f} s -- something is still moving, or the gyro is faulty")
+            print("  not quiet enough (still shaking?) -- waiting and trying again")
+            time.sleep(2.0)
         est.bias, est.angle = float(np.mean(rates)), 0.0
 
         pol = S.Policy(args.policy)

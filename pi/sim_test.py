@@ -32,13 +32,16 @@ if len(sys.argv) > 5:
     C.JOINT_VEL_EMA = float(sys.argv[5])
 
 _xml = "swing_robot.xml"
-if os.environ.get("KNEE_FORCE"):        # try a different knee torque cap (N*m) than the trained 5.4
+if os.environ.get("KNEE_FORCE") or os.environ.get("LEAN_FORCE"):   # different torque caps (N*m) than the trained knee 5.4 / lean 8.1
     import tempfile
     _t = open("swing_robot.xml").read()
-    assert _t.count('forcerange="-5.4 5.4"') == 1
-    _f = os.environ["KNEE_FORCE"]
+    for _var, _old in (("KNEE_FORCE", '-5.4 5.4'), ("LEAN_FORCE", '-8.1 8.1')):
+        if os.environ.get(_var):
+            assert _t.count(f'forcerange="{_old}"') == 1
+            _f = os.environ[_var]
+            _t = _t.replace(f'forcerange="{_old}"', f'forcerange="-{_f} {_f}"')
     with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False, dir="/tmp") as _fh:
-        _fh.write(_t.replace('forcerange="-5.4 5.4"', f'forcerange="-{_f} {_f}"'))
+        _fh.write(_t)
         _xml = _fh.name
 env = SwingEnv(xml_path=_xml, episode_seconds=secs + 10)
 obs, _ = env.reset(seed=1)

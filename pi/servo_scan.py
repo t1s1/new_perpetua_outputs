@@ -16,6 +16,8 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ensure_venv
+ensure_venv.ensure("scservo_sdk")
 import config as C
 from hardware import ServoBus
 
@@ -49,11 +51,7 @@ try:
         sys.exit(1)
     print(f"\nfound IDs: {found}")
     if watch:
-        bus.ids = found
-        from hardware import GroupSyncRead, REG_PRESENT_POS
-        bus.reader = GroupSyncRead(bus.port, bus.ph, REG_PRESENT_POS, 4)
-        for i in found:
-            bus.reader.addParam(i)
+        bus.set_ids(found)
         print("move one joint at a time by hand; Ctrl+C to stop")
         first = bus.read_positions()
         while True:

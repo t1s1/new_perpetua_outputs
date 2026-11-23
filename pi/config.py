@@ -7,10 +7,14 @@ swing + = swinging in the direction the rider faces; angles in the sim's degrees
 
 # ---- servo bus (FE-URT-1 adapter) ----
 SERIAL_PORT = "/dev/ttyACM0"      # SET ME: `ls /dev/ttyUSB*` on the Pi
+# Two FE-URT-1 boards: map each servo ID to its own port, e.g. {ID_LEAN: "/dev/ttyACM0", ID_KNEE_A: "/dev/ttyACM1", ID_KNEE_B: "/dev/ttyACM1"}.
+# IDs not listed use SERIAL_PORT. Leave {} for one board. (ttyACM numbers can swap between reboots; run
+# `ls -l /dev/serial/by-id/` and use those stable paths if they do.) Defined below the ID lines.
 BAUDRATE = 1_000_000
 ID_LEAN = 1                       # SET ME: the IDs you assigned in MotorLab
 ID_KNEE_A = 2                     # SET ME: the two knees are interchangeable
 ID_KNEE_B = 3                     # SET ME
+SERVO_PORTS = {}                  # one board: leave empty. Two boards: see the comment above BAUDRATE
 
 # ---- joint mapping: raw = ZERO_RAW + SIGN * COUNTS_PER_DEG * sim_degrees ----
 COUNTS_PER_DEG = 4096 / 360.0     # 11.378
@@ -30,6 +34,8 @@ SERVO_ACC = 150                   # 0-254, units of 100 steps/s^2; lower = gentl
 IMU_ADDR = 0x68
 GYRO_AXIS = "y"                   # sensor axis along the hinge (rider's right), per README mounting note
 GYRO_SIGN = +1                    # CONFIRMED by the bench rock test: front-edge-up (forward swing) reads + on the Y gyro
+ZERO_SETTLE_S = 3.0               # pause after the move to the zero pose, so the structure stops ringing before the gyro is calibrated
+CAL_GIVEUP_S = 30.0               # keep retrying the start-up calibration this long, then give up
 GYRO_BIAS_CAL_S = 3.0             # still-hang time at start used to measure gyro bias
 
 # ---- control loop ----
