@@ -28,7 +28,10 @@ KNEE_RANGE_DEG = (-45.0, 90.0)    # trained ctrlrange after the 5.9ae change
 TORQUE_LIMIT_LEAN = 870           # raw 0-1000 = 0-100% of stall; ~8.1 N*m cap at 7.4 V
 TORQUE_LIMIT_KNEE = 600           # each knee (~5.6 N*m). Was 290 (the sim's 5.4 N*m split over two servos), but the loaded knee could not lift the leg quickly at 290; 600 from the loaded step tests (README 5.9ai); sim check: peak 76.6 -> ~80 deg, no collapse
 SERVO_SPEED = 3000                # raw steps/s; above the rated no-load speed, so effectively "max"
-SERVO_ACC = 150                   # 0-254, units of 100 steps/s^2; lower = gentler/less robotic. TUNE.
+TARGET_TAU_S = 0.10               # easing: smoothing time constant (s) on the commanded targets; 0 = off. Sim (5.9aj): 0.10 costs ~nothing,
+                                  # 0.15-0.20 costs some build-up speed. Do NOT also lower SERVO_ACC much: stacked easing raised the angle-estimate error to ~4.5 deg,
+                                  # and SERVO_ACC <= 30 breaks the self-excited start.
+SERVO_ACC = 150                  # 0-254, units of 100 steps/s^2; lower = gentler/less robotic. TUNE.
 
 # ---- IMU (MPU-6050 / GY-521 on I2C bus 1) ----
 IMU_ADDR = 0x68

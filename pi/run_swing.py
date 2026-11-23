@@ -109,6 +109,7 @@ def settle_and_rezero(bus, imu, est, dry):
 def active_run(bus, imu, ctl, log, dry, k0, args):
     """Returns the reason the run ended: 'done' (HOLD_SECONDS spent at target) or an error string."""
     fails, overruns = 0, 0
+    tgt = None
     tstart = time.perf_counter()
     k = 0
     while not ctl.finished:
@@ -134,6 +135,12 @@ def active_run(bus, imu, ctl, log, dry, k0, args):
             out = ctl.step(g, lean, ka, kb)
         except S.SwingController.SafetyStop as e:
             return f"safety stop: {e}"
+        if C.TARGET_TAU_S > 0:                       # easing: first-order smoothing of the commanded targets (sim-checked, README 5.9aj)
+            if tgt is None:
+                tgt = [lean, ka, kb]                 # start from where the joints are, so there is no jump
+            alpha = DT / (C.TARGET_TAU_S + DT)
+            tgt = [t + (r - t) * alpha for t, r in zip(tgt, (out["lean"], out["knee_a"], out["knee_b"]))]
+            out = dict(out, lean=tgt[0], knee_a=tgt[1], knee_b=tgt[2])
         if not dry:
             try:
                 bus.write_goals({C.ID_LEAN: S.lean_deg_to_raw(out["lean"]),

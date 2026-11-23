@@ -61,7 +61,10 @@ est.bias = true_bias - np.deg2rad(float(os.environ.get('RESID_DPS', '0')))      
 EXACT = len(sys.argv) > 4 and sys.argv[4] == 'exact'
 RATE_LEAN = float(os.environ.get('RATE_LEAN', '0'))   # deg/s servo speed limit (0 = unlimited)
 RATE_KNEE = float(os.environ.get('RATE_KNEE', '0'))
-lean_pos = knee_pos = 0.0
+ACC_LEAN = float(os.environ.get('ACC_LEAN', '0'))     # deg/s^2 servo acceleration limit (servo ACC register x 100 / 11.378); 0 = none
+ACC_KNEE = float(os.environ.get('ACC_KNEE', '0'))
+TAU = float(os.environ.get('TAU', '0'))               # s, first-order smoothing of the commanded targets; 0 = none
+lean_pos = knee_pos = lean_v = knee_v = lean_f = knee_f = 0.0
 lean_rng, knee_rng = C.LEAN_RANGE_DEG, C.KNEE_RANGE_DEG
 peak = 0.0
 tr = []
@@ -76,9 +79,20 @@ for k in range(int(secs / dt)):
     out = ctl.step(gyro, S.raw_to_lean_deg(lean_raw), S.raw_to_knee_deg(knee_raw), S.raw_to_knee_deg(knee_raw))
     lean_cmd = S.raw_to_lean_deg(S.lean_deg_to_raw(out["lean"]))
     knee_cmd = 0.5 * (S.raw_to_knee_deg(S.knee_deg_to_raw(out["knee_a"])) + S.raw_to_knee_deg(S.knee_deg_to_raw(out["knee_b"])))
-    if RATE_LEAN:
+    if TAU:                                              # first-order smoothing of the commanded targets
+        lean_f += (lean_cmd - lean_f) * dt / (TAU + dt); knee_f += (knee_cmd - knee_f) * dt / (TAU + dt)
+        lean_cmd, knee_cmd = lean_f, knee_f
+    if ACC_LEAN:                                         # servo trapezoid profile: speed limit RATE, accel limit ACC (deg/s^2)
+        e = lean_cmd - lean_pos
+        v_des = np.sign(e) * min(RATE_LEAN or 1e9, (2 * ACC_LEAN * abs(e)) ** 0.5)
+        lean_v += float(np.clip(v_des - lean_v, -ACC_LEAN * dt, ACC_LEAN * dt)); lean_pos += lean_v * dt; lean_cmd = lean_pos
+    elif RATE_LEAN:
         lean_pos += float(np.clip(lean_cmd - lean_pos, -RATE_LEAN * dt, RATE_LEAN * dt)); lean_cmd = lean_pos
-    if RATE_KNEE:
+    if ACC_KNEE:
+        e = knee_cmd - knee_pos
+        v_des = np.sign(e) * min(RATE_KNEE or 1e9, (2 * ACC_KNEE * abs(e)) ** 0.5)
+        knee_v += float(np.clip(v_des - knee_v, -ACC_KNEE * dt, ACC_KNEE * dt)); knee_pos += knee_v * dt; knee_cmd = knee_pos
+    elif RATE_KNEE:
         knee_pos += float(np.clip(knee_cmd - knee_pos, -RATE_KNEE * dt, RATE_KNEE * dt)); knee_cmd = knee_pos
     a = np.array([2 * (lean_cmd - lean_rng[0]) / (lean_rng[1] - lean_rng[0]) - 1,
                   2 * (knee_cmd - knee_rng[0]) / (knee_rng[1] - knee_rng[0]) - 1], dtype=np.float32)
@@ -95,6 +109,8 @@ for k in range(int(secs / dt)):
     if term or trunc:
         print("episode ended early at t=%.0fs" % (k * dt)); break
 tr = np.array(tr)
+_t55 = next((i * dt for i in range(len(tr)) if abs(tr[i]) >= 55.0), None)
+print(f"time to first reach 55 deg: {'never' if _t55 is None else f'{_t55:.0f} s'}")
 print(f"drift={'on' if C.DRIFT_ENABLE else 'off'}  gyro bias={bias_dps} deg/s  ->  peak {peak:.1f} deg, "
       f"mean |angle| over last 60 s {np.abs(tr[-int(60/dt):]).mean():.1f}, "
       f"estimator error vs true angle: max |err| {np.abs(err).max():.2f} deg, end {err[-1]:+.2f} deg")

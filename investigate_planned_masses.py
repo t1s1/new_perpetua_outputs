@@ -38,6 +38,17 @@ _OLD = 'size="0.05" pos="0 0 -0.30"'
 assert M.BASE.count(_OLD) == 1
 M.BASE = M.BASE.replace(_OLD, f'size="0.05" pos="0 0 -{LEG_POS:.3f}"')
 
+# Torso mass center along the torso, metres from the hip (sim default 0.19 = middle of the 0.38 m capsule).
+# A lower value moves the torso's mass toward the hip (shortens the capsule, keeps its mass and the head position).
+# Usage: TORSO_C=0.13 python3 investigate_planned_masses.py lowhead
+TORSO_C = float(os.environ.get("TORSO_C", "0.19"))
+_OLDT = 'fromto="0 0 0  0 0 0.38" size="0.05"'
+assert M.BASE.count(_OLDT) == 1
+_NEWT = f'fromto="0 0 0  0 0 {2 * TORSO_C:.3f}"'
+M.BASE = M.BASE.replace('fromto="0 0 0  0 0 0.38"', _NEWT)
+M.swing_env._MASS_ANCHORS["torso_mass"] = _NEWT      # the mass override finds the geom by this text
+SETS["lowhead"] = masses(15, 79, 6, 36)        # mid plan with the head cut to 6 pcs (0.32 kg)
+
 if __name__ == "__main__":
     which = sys.argv[1] if len(sys.argv) > 1 else "all"
     for k, m in SETS.items():

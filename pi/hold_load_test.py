@@ -43,7 +43,8 @@ try:
     bus.write_goals(bus.read_positions(), 300, 10)       # hold where it is
     bus.torque(sid, True)
     print("angle  actual   error   load%   direction   volts   temp")
-    MOVE_SPEED = 300                      # steps/s used for the approach (about 26 deg/s)
+    SAG_OK_DEG = 8.0                      # holding within this many degrees of the target is "held with sag", not a stall
+    MOVE_SPEED = 300                     # steps/s used for the approach (about 26 deg/s)
     for ang in angles:
         start = to_deg(bus.read_positions()[sid])
         bus.write_goals({sid: to_raw(ang)}, MOVE_SPEED, 10)
@@ -56,10 +57,12 @@ try:
                 last_pos, last_move_t = pos, time.time()
             if abs(pos - ang) < 2.0 and time.time() - t0 > 0.5:
                 break
-            if time.time() - last_move_t > 1.5 and abs(pos - ang) > 5.0:
+            # A held sag of up to ~8 deg is normal for a heavy torso (the servo's position loop needs some error to
+            # produce torque); a real stall (Nov 2026, 7.5 V) stopped 16 deg short. So only flag beyond SAG_OK_DEG.
+            if time.time() - last_move_t > 1.5 and abs(pos - ang) > SAG_OK_DEG:
                 stalled = True; break                           # not moving AND far from the target
             if time.time() - t0 > timeout:
-                stalled = abs(pos - ang) > 8.0; break
+                stalled = abs(pos - ang) > SAG_OK_DEG; break
         time.sleep(1.5)                                         # settle, then read
         pos = to_deg(bus.read_positions()[sid])
         load = bus.read2(sid, REG_LOAD)
