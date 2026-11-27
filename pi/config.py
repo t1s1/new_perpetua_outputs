@@ -28,7 +28,9 @@ KNEE_RANGE_DEG = (-45.0, 90.0)    # trained ctrlrange after the 5.9ae change
 TORQUE_LIMIT_LEAN = 870           # raw 0-1000 = 0-100% of stall; ~8.1 N*m cap at 7.4 V
 TORQUE_LIMIT_KNEE = 600           # each knee (~5.6 N*m). Was 290 (the sim's 5.4 N*m split over two servos), but the loaded knee could not lift the leg quickly at 290; 600 from the loaded step tests (README 5.9ai); sim check: peak 76.6 -> ~80 deg, no collapse
 SERVO_SPEED = 3000                # raw steps/s; above the rated no-load speed, so effectively "max"
-TARGET_TAU_S = 0.10               # easing: smoothing time constant (s) on the commanded targets; 0 = off. Sim (5.9aj): 0.10 costs ~nothing,
+LEAN_CMD_MAX_DEG = 75.0           # software ceiling on the commanded lean (the policy's range is up to 80, but in the sim it asks for more than ~65 only
+                                  # at start-up: max 75.7, 99th percentile 63; clipping at 70-78 changed nothing, README 5.9aj). Keeps the torso clear of the cord stop.
+TARGET_TAU_S = 0.10              # easing: smoothing time constant (s) on the commanded targets; 0 = off. Sim (5.9aj): 0.10 costs ~nothing,
                                   # 0.15-0.20 costs some build-up speed. Do NOT also lower SERVO_ACC much: stacked easing raised the angle-estimate error to ~4.5 deg,
                                   # and SERVO_ACC <= 30 breaks the self-excited start.
 SERVO_ACC = 150                  # 0-254, units of 100 steps/s^2; lower = gentler/less robotic. TUNE.

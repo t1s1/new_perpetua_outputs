@@ -141,6 +141,8 @@ def active_run(bus, imu, ctl, log, dry, k0, args):
             alpha = DT / (C.TARGET_TAU_S + DT)
             tgt = [t + (r - t) * alpha for t, r in zip(tgt, (out["lean"], out["knee_a"], out["knee_b"]))]
             out = dict(out, lean=tgt[0], knee_a=tgt[1], knee_b=tgt[2])
+        if out["lean"] > C.LEAN_CMD_MAX_DEG:         # ceiling that keeps the torso (plus sag) well clear of the cord stop
+            out = dict(out, lean=C.LEAN_CMD_MAX_DEG)
         if not dry:
             try:
                 bus.write_goals({C.ID_LEAN: S.lean_deg_to_raw(out["lean"]),

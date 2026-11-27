@@ -64,6 +64,10 @@ RATE_KNEE = float(os.environ.get('RATE_KNEE', '0'))
 ACC_LEAN = float(os.environ.get('ACC_LEAN', '0'))     # deg/s^2 servo acceleration limit (servo ACC register x 100 / 11.378); 0 = none
 ACC_KNEE = float(os.environ.get('ACC_KNEE', '0'))
 TAU = float(os.environ.get('TAU', '0'))               # s, first-order smoothing of the commanded targets; 0 = none
+LEAN_CLIP = float(os.environ.get('LEAN_CLIP', '1000'))   # deg: ceiling on the commanded lean (e.g. 77 so the torso stays clear of the cord stop)
+LEAN_OFF = float(os.environ.get('LEAN_OFF', '0'))    # deg: the servo's "0" is really this far from the sim's vertical (+ = more reclined)
+lean_log = []
+dump_cmd = []                                            # (lean, knee) commands per step; saved if DUMP=<file.npz> (used by make_demo_pattern.py)
 lean_pos = knee_pos = lean_v = knee_v = lean_f = knee_f = 0.0
 lean_rng, knee_rng = C.LEAN_RANGE_DEG, C.KNEE_RANGE_DEG
 peak = 0.0
@@ -76,7 +80,7 @@ for k in range(int(secs / dt)):
     knee_raw = S.knee_deg_to_raw(np.rad2deg(obs[4]))
     if EXACT:
         est.angle = obs[0]; est._prev_rate = obs[1] + true_bias - est.bias
-    out = ctl.step(gyro, S.raw_to_lean_deg(lean_raw), S.raw_to_knee_deg(knee_raw), S.raw_to_knee_deg(knee_raw))
+    out = ctl.step(gyro, S.raw_to_lean_deg(lean_raw) - LEAN_OFF, S.raw_to_knee_deg(knee_raw), S.raw_to_knee_deg(knee_raw))
     lean_cmd = S.raw_to_lean_deg(S.lean_deg_to_raw(out["lean"]))
     knee_cmd = 0.5 * (S.raw_to_knee_deg(S.knee_deg_to_raw(out["knee_a"])) + S.raw_to_knee_deg(S.knee_deg_to_raw(out["knee_b"])))
     if TAU:                                              # first-order smoothing of the commanded targets
@@ -94,6 +98,10 @@ for k in range(int(secs / dt)):
         knee_v += float(np.clip(v_des - knee_v, -ACC_KNEE * dt, ACC_KNEE * dt)); knee_pos += knee_v * dt; knee_cmd = knee_pos
     elif RATE_KNEE:
         knee_pos += float(np.clip(knee_cmd - knee_pos, -RATE_KNEE * dt, RATE_KNEE * dt)); knee_cmd = knee_pos
+    lean_log.append(lean_cmd)
+    lean_cmd = min(lean_cmd, LEAN_CLIP)                                      # software ceiling on the commanded lean (keeps the policy's mapping)
+    lean_cmd = float(np.clip(lean_cmd + LEAN_OFF, lean_rng[0], lean_rng[1]))   # real torso = indicated angle + LEAN_OFF
+    dump_cmd.append((lean_cmd, knee_cmd))
     a = np.array([2 * (lean_cmd - lean_rng[0]) / (lean_rng[1] - lean_rng[0]) - 1,
                   2 * (knee_cmd - knee_rng[0]) / (knee_rng[1] - knee_rng[0]) - 1], dtype=np.float32)
     err.append(np.rad2deg(est.angle) - np.rad2deg(true_now))
@@ -109,6 +117,13 @@ for k in range(int(secs / dt)):
     if term or trunc:
         print("episode ended early at t=%.0fs" % (k * dt)); break
 tr = np.array(tr)
+if os.environ.get("DUMP"):
+    np.savez(os.environ["DUMP"], cmd=np.array(dump_cmd), swing=tr, dt=dt)
+_ll = np.array(lean_log)
+_n = len(_ll)
+print(f"commanded lean (policy side, before any clip): max {_ll.max():.1f}, 99.9th pct {np.percentile(_ll, 99.9):.1f}, 99th {np.percentile(_ll, 99):.1f}, "
+      f"fraction of time above 70: {100 * (_ll > 70).mean():.2f}%, above 78: {100 * (_ll > 78).mean():.2f}% "
+      f"(last half: max {_ll[_n // 2:].max():.1f})")
 _t55 = next((i * dt for i in range(len(tr)) if abs(tr[i]) >= 55.0), None)
 print(f"time to first reach 55 deg: {'never' if _t55 is None else f'{_t55:.0f} s'}")
 print(f"drift={'on' if C.DRIFT_ENABLE else 'off'}  gyro bias={bias_dps} deg/s  ->  peak {peak:.1f} deg, "

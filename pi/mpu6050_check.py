@@ -20,6 +20,8 @@ Usage:
     python3 mpu6050_check.py live     # live readout; rotate the board by hand
     python3 mpu6050_check.py drift    # leave perfectly still for 60 s; reports integrated drift
     python3 mpu6050_check.py rock     # tilt front edge up then back to level within 30 s; reports axis and sign
+    python3 mpu6050_check.py angle    # LIVE swing angle (integrated gyro, config.py axis and sign): hang still for 3 s, then move the swing to a
+                                       # mark and read it; press Enter to zero the angle again; Ctrl+C prints the max/min
     python3 mpu6050_check.py warm     # from a COLD board, perfectly still: every 30 s prints chip temperature and gyro bias; Ctrl+C after 10-15 min
                                        # (result on the user's board: Y bias moved 0.010 deg/s over 21.3 -> 22.5 C -- negligible, no warm-up needed)
 
@@ -123,6 +125,30 @@ def main(mode):
             print(f"worst axis: {rate:.3f} deg/s -> {verdict}.  Sim test (pi/sim_test.py): a residual gyro bias of 0.05 deg/s "
                   f"still swings (peak 81, ~9 deg angle error after 200 s); 0.2 deg/s collapses the policy. "
                   f"(A cold-start warm-up study showed the hinge-axis bias moves only ~0.008 deg/s per C, so no warm-up wait is needed.) README 5.9t/5.9x assumed ~0.32 deg RMSE over 240 s.")
+        elif mode == "angle":
+            # Live swing angle, as the real controller would see it: gyro axis/sign from config.py, bias measured at the start.
+            import select
+            import config as C
+            k = "xyz".index(C.GYRO_AXIS)
+            print(f"Keep the swing hanging STILL for 3 s (bias calibration; axis {C.GYRO_AXIS.upper()}, sign {C.GYRO_SIGN:+d})...")
+            _, bias = average(bus, 3.0)
+            print("GO. Move the swing; the angle is shown live. Enter = zero the angle here, Ctrl+C = stop.\n")
+            ang, hi, lo = 0.0, 0.0, 0.0
+            t_prev, t_print = time.time(), 0.0
+            while True:
+                _, g = read(bus)
+                now = time.time()
+                rate = C.GYRO_SIGN * (g[k] - bias[k])
+                ang += rate * (now - t_prev)
+                t_prev = now
+                hi, lo = max(hi, ang), min(lo, ang)
+                if select.select([sys.stdin], [], [], 0)[0]:
+                    sys.stdin.readline()
+                    ang, hi, lo = 0.0, 0.0, 0.0
+                if now - t_print > 0.1:
+                    t_print = now
+                    print(f"angle {ang:+7.1f} deg   rate {rate:+7.1f} deg/s   max {hi:+6.1f}  min {lo:+6.1f}   ", end="\r", flush=True)
+                time.sleep(0.005)
         elif mode == "warm":
             # Warm-up study: how does the gyro bias follow the chip temperature while the board warms up?
             # Keep the board PERFECTLY STILL. One line per 30 s: elapsed, temperature, 10 s-average bias per axis.
