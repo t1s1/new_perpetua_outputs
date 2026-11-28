@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Torso cord stop geometry</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--text-primary:#1f1e1d;--text-secondary:#5f5e5a;--text-muted:#8a8880;--surface-2:#ffffff;--bg-neutral:#f1efe8;--text-danger:#a32d2d;--radius:8px;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--text-primary:#ececea;--text-secondary:#b4b2a9;--text-muted:#888780;--surface-2:#1f1e1d;--bg-neutral:#2c2c2a;--text-danger:#f09595;color-scheme:dark}}
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--surface-2);color:var(--text-primary);margin:0;padding:16px;max-width:760px}
+h1{font-size:18px;font-weight:500;margin:0 0 4px}
+p.sub{font-size:13px;color:var(--text-secondary);margin:0 0 10px;line-height:1.5}
+svg{width:100%;height:auto;display:block}
+.ts{font-size:12px;fill:var(--text-secondary)}
+label{display:block;font-size:13px;color:var(--text-secondary)}
+label b{font-weight:500;color:var(--text-primary)}
+input[type=range]{width:100%}
+#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.card{background:var(--bg-neutral);border-radius:var(--radius);padding:10px 12px}
+.card .l{font-size:12px;color:var(--text-secondary)}
+.card .v{font-size:18px;font-weight:500}
+</style>
+</head>
+<body>
+<h1>Torso cord stop: side view</h1>
+<p class="sub">Aft (head side) is to the right, the knees are to the left. 0&deg; is upright; the torso reclines to the right. Drag the sliders. The cord turns red when it is loaded.</p>
+<svg viewBox="0 0 680 470" role="img">
+<title>Torso cord stop, side view</title>
+<desc>Pivot at the hip, torso at a chosen recline angle, an anchor post above the seat, and a cord from the chest to the anchor.</desc>
+<line id="seat" stroke="var(--text-secondary)" stroke-width="4" stroke-linecap="round"/>
+<line id="gUp" stroke="var(--text-muted)" stroke-width="1" stroke-dasharray="2 4"/>
+<line id="gEng" stroke="#BA7517" stroke-width="1.2" stroke-dasharray="5 4"/>
+<line id="gMax" stroke="#E24B4A" stroke-width="1.2" stroke-dasharray="5 4"/>
+<polyline id="path" fill="none" stroke="var(--text-muted)" stroke-width="0.8" stroke-dasharray="1 4"/>
+<line id="post" stroke="var(--text-secondary)" stroke-width="3" stroke-linecap="round"/>
+<line id="torso" stroke="var(--text-primary)" stroke-width="9" stroke-linecap="round" opacity="0.8"/>
+<circle id="head" r="17" fill="none" stroke="var(--text-primary)" stroke-width="2"/>
+<line id="cord" stroke-width="2"/>
+<circle id="chest" r="5" fill="var(--text-primary)"/>
+<circle id="anchor" r="6" fill="var(--text-primary)"/>
+<circle id="pivot" r="7" fill="var(--surface-2)" stroke="var(--text-primary)" stroke-width="2"/>
+<text class="ts" id="tPivot" text-anchor="middle">pivot (hip)</text>
+<text class="ts" id="tAnchor" text-anchor="middle">anchor</text>
+<text class="ts" id="tSeat" text-anchor="start">seat, knees to the left</text>
+<text class="ts" id="tUp" text-anchor="start">upright</text>
+<text class="ts" id="tEng" text-anchor="start" style="fill:#BA7517">engage</text>
+<text class="ts" id="tMax" text-anchor="start" style="fill:#E24B4A">max</text>
+<text class="ts" id="tState" x="20" y="28" text-anchor="start">state</text>
+</svg>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px 20px;margin:10px 0 14px">
+<label>Attach distance along torso: <b id="oa"></b><input type="range" id="a" min="10" max="38" value="28" step="1"></label>
+<label>Standoff off the chest face: <b id="ob"></b><input type="range" id="b" min="0" max="12" value="5" step="1"></label>
+<label>Anchor, forward (-) / aft (+) of pivot: <b id="ox"></b><input type="range" id="x" min="-30" max="30" value="-15" step="1"></label>
+<label>Anchor height above pivot: <b id="oh"></b><input type="range" id="h" min="0" max="50" value="20" step="1"></label>
+<label>Cord starts to load at: <b id="oe"></b><input type="range" id="e" min="60" max="88" value="75" step="1"></label>
+<label>Absolute max angle: <b id="om"></b><input type="range" id="m" min="90" max="100" value="95" step="1"></label>
+<label>Torso angle shown: <b id="ot"></b><input type="range" id="t" min="0" max="110" value="90" step="1"></label>
+<label>Torso moment at horizontal: <b id="oM"></b><input type="range" id="M" min="4" max="9" value="7.3" step="0.1"></label>
+</div>
+<div id="cards"></div>
+<p id="warn" style="font-size:13px;color:var(--text-danger);margin:10px 0 0;min-height:1.4em"></p>
+<script>
+var S=700,OX=230,OY=390,$=function(i){return document.getElementById(i)};
+function px(x){return OX+x*S}function pz(z){return OY-z*S}
+function set(el,o){for(var k in o)$(el).setAttribute(k,o[k])}
+function upd(){
+var a=+$('a').value/100,b=+$('b').value/100,xA=+$('x').value/100,H=+$('h').value/100;
+var te=+$('e').value,tm=+$('m').value,tc=+$('t').value,M=+$('M').value;
+$('oa').textContent=Math.round(a*100)+' cm';$('ob').textContent=Math.round(b*100)+' cm';
+$('ox').textContent=(xA>0?'+':'')+Math.round(xA*100)+' cm';$('oh').textContent=Math.round(H*100)+' cm';
+$('oe').textContent=te+'°';$('om').textContent=tm+'°';$('ot').textContent=tc+'°';$('oM').textContent=M.toFixed(1)+' N·m';
+function C(d){var r=d*Math.PI/180,s=Math.sin(r),c=Math.cos(r);return[a*s-b*c,a*c+b*s]}
+function D(d){var c=C(d);return Math.hypot(c[0]-xA,c[1]-H)}
+function T(d,L){var r=d*Math.PI/180;return[L*Math.sin(r),L*Math.cos(r)]}
+set('seat',{x1:px(-0.2),y1:pz(0),x2:px(0.06),y2:pz(0)});
+function ghost(id,d){var p=T(d,0.42);set(id,{x1:px(0),y1:pz(0),x2:px(p[0]),y2:pz(p[1])})}
+ghost('gUp',0);ghost('gEng',te);ghost('gMax',tm);
+var pts=[];for(var d=0;d<=110;d+=5){var c=C(d);pts.push(px(c[0])+','+pz(c[1]))}
+$('path').setAttribute('points',pts.join(' '));
+var tp=T(tc,0.38),hp=T(tc,0.45);
+set('torso',{x1:px(0),y1:pz(0),x2:px(tp[0]),y2:pz(tp[1])});
+set('head',{cx:px(hp[0]),cy:pz(hp[1])});
+set('post',{x1:px(xA),y1:pz(0),x2:px(xA),y2:pz(H)});
+set('anchor',{cx:px(xA),cy:pz(H)});
+var cc=C(tc);set('chest',{cx:px(cc[0]),cy:pz(cc[1])});
+var L0=D(te),Dc=D(tc),loaded=Dc>L0+0.0005;
+set('cord',{x1:px(cc[0]),y1:pz(cc[1]),x2:px(xA),y2:pz(H),stroke:loaded?'#E24B4A':'var(--text-secondary)','stroke-dasharray':loaded?'0':'5 4'});
+set('pivot',{cx:px(0),cy:pz(0)});
+set('tPivot',{x:px(0),y:pz(0)+24});set('tAnchor',{x:px(xA),y:pz(H)-12});
+set('tSeat',{x:px(-0.2),y:pz(0)+44});
+var u=T(0,0.42),e2=T(te,0.42),m2=T(tm,0.42);
+set('tUp',{x:px(u[0])+8,y:pz(u[1])+4});set('tEng',{x:px(e2[0])+8,y:pz(e2[1])+4});set('tMax',{x:px(m2[0])+8,y:pz(m2[1])+16});
+$('tUp').textContent='upright (0°)';$('tEng').textContent='cord starts to load ('+te+'°)';$('tMax').textContent='max ('+tm+'°)';
+var ext=Math.max(0,Dc-L0)*100;
+$('tState').textContent='Torso at '+tc+'°: cord '+(loaded?'loaded, stretched '+ext.toFixed(1)+' cm':'slack');
+var stroke=D(tm)-L0,E=M*(1-Math.cos(tm*Math.PI/180));
+var dth=(tm-te)*Math.PI/180,avgL=stroke/dth;
+var h=0.25,lm=(D(tm+h)-D(tm-h))/(2*h*Math.PI/180);
+var ok=stroke>0.005,F=ok?2*E/stroke:NaN,k=ok?2*E/(stroke*stroke)/1000:NaN;
+var rest='n/a';
+if(ok){var kk=k*1000;rest='chain holds at '+tm+'°';
+for(var d2=te;d2<=tm+10;d2+=0.1){var ex=Math.max(0,D(d2)-L0),lv=(D(d2+0.25)-D(d2-0.25))/(0.5*Math.PI/180);
+if(kk*ex*lv>=M*Math.sin(d2*Math.PI/180)){rest=d2.toFixed(0)+'°';break}}}
+var early=-1;for(var d4=0;d4<te;d4+=1){if(D(d4)>L0+0.0005){early=d4;break}}
+var slack=(L0-D(0))*100;
+function card(l,v){return '<div class="card"><div class="l">'+l+'</div><div class="v">'+v+'</div></div>'}
+$('cards').innerHTML=card('Cord length (unstretched)',(L0*100).toFixed(1)+' cm')+card('Stroke, engage to max',ok?(stroke*100).toFixed(1)+' cm':'under 0.5 cm')+
+card('Lever arm, avg / at max',(avgL*100).toFixed(0)+' / '+(lm*100).toFixed(0)+' cm')+card('Fall energy to absorb',E.toFixed(1)+' J')+
+card('Peak cord force (linear spring)',ok?F.toFixed(0)+' N':'—')+card('Spring rate needed',ok?k.toFixed(1)+' N/mm':'—')+
+card('Rests on spring at',rest)+card('Slack when upright',early>=0?'taut':slack.toFixed(1)+' cm');
+var w=[];
+if(early>=0)w.push('The cord is already taut at '+early+'°, before the engage angle, so it would hold the torso back inside the working range. This geometry does not work as drawn: move the anchor forward or raise it, or attach farther out.');
+if(!ok)w.push('Almost no cord stroke between the engage angle and the max: any stop here will be a hard hit. Move the attachment farther out or the anchor higher or farther from the pivot.');
+else{if(stroke<0.04)w.push('Stroke under 4 cm: peak force will be high.');
+for(var d3=te;d3<tm;d3+=1){if(D(d3+1)<D(d3)-1e-5){w.push('The cord length stops growing before the max angle (the cord goes slack again), so it cannot stop the torso there.');break}}}
+if(early<0&&slack>12)w.push('About '+slack.toFixed(0)+' cm of slack when upright: the cord and spring will hang in a loop. Check it clears the head, torso and legs.');
+$('warn').textContent=w.join(' ');
+}
+['a','b','x','h','e','m','t','M'].forEach(function(i){$(i).addEventListener('input',upd)});
+upd();
+</script>
+</body>
+</html>

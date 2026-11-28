@@ -29,6 +29,7 @@ REG_ACC = 41               # 1 byte; goal block is acc(1) pos(2) time(2) speed(2
 REG_GOAL_POS = 42
 REG_TORQUE_LIMIT = 48      # 2 bytes, RAM (copied from 16 at power-up)
 REG_PRESENT_POS = 56       # 2 bytes; speed follows at 58 (2 bytes, bit 15 = sign)
+REG_LOAD = 60              # 2 bytes, 0-1000 (bit 10 = direction)
 REG_VOLTAGE = 62           # 1 byte, units of 0.1 V
 REG_TEMP = 63              # 1 byte, deg C
 
@@ -55,6 +56,7 @@ class ServoBus:
         self.default_port = port
         self.ports = {}                   # path -> PortHandler
         self.readers = {}                 # path -> GroupSyncRead
+        self.volts, self.temps, self.loads = {}, {}, {}      # latest per-servo values from read_positions()
         self.set_ids(ids)
         if not self.ports:                # no IDs yet (servo_scan): open the default port
             self._open(self._path(None))
@@ -83,7 +85,7 @@ class ServoBus:
             path = self.route[i]
             p = self._open(path)
             if path not in self.readers:
-                self.readers[path] = GroupSyncRead(p, self.ph, REG_PRESENT_POS, 4)
+                self.readers[path] = GroupSyncRead(p, self.ph, REG_PRESENT_POS, 8)   # 56..63: position, speed, load, voltage, temp
             self.readers[path].addParam(i)
 
     def _p(self, i):
@@ -152,6 +154,12 @@ class ServoBus:
             if not reader.isAvailable(i, REG_PRESENT_POS, 2):
                 raise BusError(f"no data from id {i}")
             out[i] = reader.getData(i, REG_PRESENT_POS, 2) & 0x0FFF
+            try:                                       # same packet also carries the servo's own voltage, temperature and load
+                self.volts[i] = reader.getData(i, REG_VOLTAGE, 1) / 10.0
+                self.temps[i] = reader.getData(i, REG_TEMP, 1)
+                self.loads[i] = reader.getData(i, REG_LOAD, 2) & 0x3FF
+            except Exception:
+                pass
         return out
 
     def write_goals(self, goals, speed, acc):
