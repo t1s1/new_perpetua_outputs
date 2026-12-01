@@ -15,7 +15,7 @@ import investigate_mass_combinations as M
 
 PIECE = 0.029
 RHO = 0.009714                      # kg/cm of extrusion
-NAKED = dict(rope=0.688, seat=0.4 + 0.79, torso=48 * RHO, head=15 * RHO, leg=72 * RHO)
+NAKED = dict(rope=float(os.environ.get("ROPE_KG", "0.688")), seat=0.4 + 0.79, torso=48 * RHO, head=15 * RHO, leg=72 * RHO)
 
 
 def masses(seat_pcs, torso_pcs, head_pcs, leg_pcs):

@@ -133,7 +133,7 @@ def main():
             a = DT / (tau + DT)
             cur[0] += (tl - cur[0]) * a
             cur[1] += (tk - cur[1]) * a
-            lean = float(np.clip(cur[0], C.LEAN_RANGE_DEG[0], min(C.LEAN_RANGE_DEG[1], C.LEAN_CMD_MAX_DEG)))
+            lean = float(np.clip(cur[0], max(C.LEAN_RANGE_DEG[0], C.LEAN_CMD_MIN_DEG), min(C.LEAN_RANGE_DEG[1], C.LEAN_CMD_MAX_DEG)))
             knee = float(np.clip(cur[1], C.KNEE_RANGE_DEG[0], C.KNEE_RANGE_DEG[1]))
             bus.write_goals({C.ID_LEAN: S.lean_deg_to_raw(lean), C.ID_KNEE_A: S.knee_deg_to_raw(knee),
                              C.ID_KNEE_B: S.knee_deg_to_raw(knee)}, C.SERVO_SPEED, C.SERVO_ACC)

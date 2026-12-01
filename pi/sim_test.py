@@ -65,6 +65,7 @@ ACC_LEAN = float(os.environ.get('ACC_LEAN', '0'))     # deg/s^2 servo accelerati
 ACC_KNEE = float(os.environ.get('ACC_KNEE', '0'))
 TAU = float(os.environ.get('TAU', '0'))               # s, first-order smoothing of the commanded targets; 0 = none
 LEAN_CLIP = float(os.environ.get('LEAN_CLIP', '1000'))   # deg: ceiling on the commanded lean (e.g. 77 so the torso stays clear of the cord stop)
+LEAN_MIN = float(os.environ.get('LEAN_MIN', '-1000'))     # deg: floor on the commanded lean (a forward stop at this angle)
 LEAN_OFF = float(os.environ.get('LEAN_OFF', '0'))    # deg: the servo's "0" is really this far from the sim's vertical (+ = more reclined)
 lean_log = []
 dump_cmd = []                                            # (lean, knee) commands per step; saved if DUMP=<file.npz> (used by make_demo_pattern.py)
@@ -99,7 +100,7 @@ for k in range(int(secs / dt)):
     elif RATE_KNEE:
         knee_pos += float(np.clip(knee_cmd - knee_pos, -RATE_KNEE * dt, RATE_KNEE * dt)); knee_cmd = knee_pos
     lean_log.append(lean_cmd)
-    lean_cmd = min(lean_cmd, LEAN_CLIP)                                      # software ceiling on the commanded lean (keeps the policy's mapping)
+    lean_cmd = max(min(lean_cmd, LEAN_CLIP), LEAN_MIN)                                     # software ceiling on the commanded lean (keeps the policy's mapping)
     lean_cmd = float(np.clip(lean_cmd + LEAN_OFF, lean_rng[0], lean_rng[1]))   # real torso = indicated angle + LEAN_OFF
     dump_cmd.append((lean_cmd, knee_cmd))
     a = np.array([2 * (lean_cmd - lean_rng[0]) / (lean_rng[1] - lean_rng[0]) - 1,

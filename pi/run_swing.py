@@ -36,6 +36,25 @@ ZERO_SPEED, ZERO_ACC = 400, 20          # gentle moves to the zero pose
 DT = 1.0 / C.CONTROL_HZ
 
 
+_THROTTLE_SYSFS = "/sys/devices/platform/soc/soc:firmware/get_throttled"
+
+
+def read_throttled():
+    """Pi power-health flags as an int (bit 0 = under-voltage NOW, bit 16 = under-voltage has occurred since boot; bit 2/18 = throttled now/ever;
+    bit 3/19 = soft temp limit). -1 if unreadable. Under-voltage means the Pi's 5 V input dipped below about 4.63 V."""
+    try:
+        with open(_THROTTLE_SYSFS) as f:
+            return int(f.read().strip(), 0)
+    except Exception:
+        pass
+    try:
+        import subprocess
+        out = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=1).stdout
+        return int(out.split("=")[1].strip(), 16)
+    except Exception:
+        return -1
+
+
 def zero_goals():
     return {C.ID_LEAN: S.lean_deg_to_raw(0.0), C.ID_KNEE_A: S.knee_deg_to_raw(0.0), C.ID_KNEE_B: S.knee_deg_to_raw(0.0)}
 
@@ -109,6 +128,7 @@ def settle_and_rezero(bus, imu, est, dry):
 def active_run(bus, imu, ctl, log, dry, k0, args):
     """Returns the reason the run ended: 'done' (HOLD_SECONDS spent at target) or an error string."""
     fails, overruns = 0, 0
+    thr, thr_prev = read_throttled(), None
     tgt = None
     tstart = time.perf_counter()
     k = 0
@@ -124,7 +144,7 @@ def active_run(bus, imu, ctl, log, dry, k0, args):
             fails = 0
         except Exception as e:
             fails += 1
-            print("read failed:", e)
+            print(f"read failed: {e}   (pi throttled flags now 0x{read_throttled() & 0xffffffff:x})")
             if fails >= C.MAX_COMM_FAILS:
                 return "too many consecutive read failures"
             k += 1
@@ -143,6 +163,8 @@ def active_run(bus, imu, ctl, log, dry, k0, args):
             out = dict(out, lean=tgt[0], knee_a=tgt[1], knee_b=tgt[2])
         if out["lean"] > C.LEAN_CMD_MAX_DEG:         # ceiling that keeps the torso (plus sag) well clear of the cord stop
             out = dict(out, lean=C.LEAN_CMD_MAX_DEG)
+        elif out["lean"] < C.LEAN_CMD_MIN_DEG:       # floor that keeps the torso clear of the forward stop
+            out = dict(out, lean=C.LEAN_CMD_MIN_DEG)
         if not dry:
             try:
                 bus.write_goals({C.ID_LEAN: S.lean_deg_to_raw(out["lean"]),
@@ -150,12 +172,19 @@ def active_run(bus, imu, ctl, log, dry, k0, args):
                                  C.ID_KNEE_B: S.knee_deg_to_raw(out["knee_b"])}, C.SERVO_SPEED, C.SERVO_ACC)
             except Exception as e:
                 return f"write failed: {e}"
+        if k % C.CONTROL_HZ == 0:                    # once a second: Pi power flags, and push the log to disk (a power loss would otherwise eat the tail)
+            thr = read_throttled()
+            if thr != thr_prev:
+                print(f"  pi throttled flags 0x{thr & 0xffffffff:x}" + ("  <-- UNDER-VOLTAGE NOW" if thr & 1 else "  (bit 16 = under-voltage occurred since boot)" if thr & 0x10000 else ""))
+                thr_prev = thr
+            logf.flush()
+            os.fsync(logf.fileno())
         ms = (time.perf_counter() - t_loop) * 1000
         overruns += ms > 1000 * DT
         log.writerow([f"{k0 + k*DT:.2f}", f"{out['swing_deg']:.2f}", f"{lean:.1f}", f"{ka:.1f}", f"{kb:.1f}",
                       f"{out['lean']:.1f}", f"{out['knee_a']:.1f}", f"{out['knee_b']:.1f}", f"{ms:.1f}",
                       f"{bus.volts.get(C.ID_LEAN, 0):.1f}", f"{bus.volts.get(C.ID_KNEE_A, 0):.1f}", f"{bus.volts.get(C.ID_KNEE_B, 0):.1f}",
-                      bus.loads.get(C.ID_LEAN, 0), bus.loads.get(C.ID_KNEE_A, 0), bus.loads.get(C.ID_KNEE_B, 0)])
+                      bus.loads.get(C.ID_LEAN, 0), bus.loads.get(C.ID_KNEE_A, 0), bus.loads.get(C.ID_KNEE_B, 0), f"{thr & 0xffffffff:x}"])
         if k % (5 * C.CONTROL_HZ) == 0:
             print(f"t={k*DT:6.1f}s {out['mode']:6s} held {out['hold_s']:5.0f}/{C.HOLD_SECONDS:.0f}s swing {out['swing_deg']:+6.1f}  lean {lean:+5.1f}->{out['lean']:+5.1f}  "
                   f"knees {ka:+5.1f}/{kb:+5.1f}->{out['knee_a']:+5.1f}/{out['knee_b']:+5.1f}  loop {ms:.1f} ms  overruns {overruns}  volts {bus.volts.get(C.ID_LEAN, 0):.1f}/{bus.volts.get(C.ID_KNEE_A, 0):.1f}/{bus.volts.get(C.ID_KNEE_B, 0):.1f}")
@@ -179,7 +208,8 @@ def main():
     logf = open(os.path.join("logs", time.strftime("run_%Y%m%d_%H%M%S.csv")), "w", newline="")
     log = csv.writer(logf)
     log.writerow(["t", "swing_deg", "lean_deg", "knee_a_deg", "knee_b_deg", "lean_cmd", "knee_a_cmd", "knee_b_cmd", "loop_ms",
-                  "v_lean", "v_knee_a", "v_knee_b", "load_lean", "load_knee_a", "load_knee_b"])
+                  "v_lean", "v_knee_a", "v_knee_b", "load_lean", "load_knee_a", "load_knee_b", "pi_throttled_hex"])
+    print(f"pi throttled flags at start: 0x{read_throttled() & 0xffffffff:x} (0 = clean; bit 16 = under-voltage since boot)")
     try:
         setup_servos(bus, dry)
         est = S.SwingEstimator()
